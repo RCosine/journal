@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Tom Riddle's Diary</title>
+    
+    <script src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'></script>
+
+    <script type="module">
+        import * as webllm from "https://esm.run/@mlc-ai/web-llm";
+        window.webllm = webllm;
+    </script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cedarville+Cursive&display=swap');
+        
+        body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; background-color: #f0e6d2; font-family: 'Cedarville Cursive', cursive; }
+        
+        /* Parchment Texture */
+        body {
+            background-image: 
+                radial-gradient(circle, rgba(0,0,0,0.02) 0%, rgba(0,0,0,0.2) 100%),
+                url('https://www.transparenttextures.com/patterns/aged-paper.png');
+        }
+
+        #diary-container { position: relative; width: 100%; height: 100%; }
+        
+        canvas { 
+            position: absolute; top: 0; left: 0; z-index: 10; 
+            cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="black"/></svg>') 12 12, auto;
+            touch-action: none; 
+            transition: opacity 2s ease-in-out; 
+        }
+
+        #response-layer { 
+            position: absolute; top: 20%; left: 10%; width: 80%; 
+            z-index: 5; font-size: 2rem; color: #1a1a2e; 
+            pointer-events: none; line-height: 1.6;
+        }
+
+        #status { 
+            position: absolute; bottom: 20px; width: 100%; text-align: center; 
+            font-family: sans-serif; font-size: 0.8rem; color: #888; pointer-events: none; 
+        }
+
+        .ink-fade-out { opacity: 0; }
+        .ink-char { opacity: 0; filter: blur(4px); animation: inkBleed 0.8s forwards; }
+        @keyframes inkBleed { to { opacity: 0.9; filter: blur(0px); } }
+    </style>
+</head>
+<body>
+
+<div id="diary-container">
+    <div id="response-layer"></div>
+    <canvas id="writeCanvas"></canvas>
+    <div id="status">Initializing Tom Riddle's Spirit...</div>
+</div>
+
+<script type="module">
+    // --- CONFIGURATION ---
+    import { CreateMLCEngine } from "https://esm.run/@mlc-ai/web-llm";
+    
+    // Using a tiny model to make it load faster on phones
+    const MODEL_ID = "Llama-3.2-1B-Instruct-q4f32_1-MLC"; 
+    let engine;
+
+    const statusLabel = document.getElementById('status');
+    const responseLayer = document.getElementById('response-layer');
+    const canvas = document.getElementById('writeCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // --- 1. SETUP AI (The Brain) ---
+    async function initAI() {
+        statusLabel.innerText = "Opening the Chamber of Secrets (Downloading AI)...";
+        try {
+            engine = await CreateMLCEngine(MODEL_ID, {
+                initProgressCallback: (report) => {
+                    // Update status only every 10% to keep it clean
+                    if (report.progress > 0 && report.text.includes("Fetching")) {
+                        statusLabel.innerText = `Absorbing knowledge... ${(report.progress * 100).toFixed(0)}%`;
+                    }
+                }
+            });
+            statusLabel.innerText = "The diary is listening. Write something.";
+        } catch (err) {
+            statusLabel.innerText = "Failed to load AI. Try using Chrome or Edge.";
+            console.error(err);
+        }
+    }
+    initAI();
+
+    // --- 2. CANVAS LOGIC ---
+    let isDrawing = false, lastX = 0, lastY = 0, timer = null;
+
+    function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.strokeStyle = "#1a1a1d"; }
+    window.addEventListener('resize', resize); resize();
+
+    function start(e) { isDrawing = true; [lastX, lastY] = coords(e); clearTimeout(timer); canvas.classList.remove('ink-fade-out'); responseLayer.innerHTML = ''; }
+    function draw(e) {
+        if (!isDrawing) return;
+        e.preventDefault();
+        const [x, y] = coords(e);
+        ctx.beginPath(); ctx.moveTo(lastX, lastY); ctx.quadraticCurveTo(lastX, lastY, x, y); ctx.stroke();
+        [lastX, lastY] = [x, y];
+        clearTimeout(timer);
+        timer = setTimeout(processEntry, 1200); // Wait 1.2s after stopping
+    }
+    function stop() { isDrawing = false; }
+    function coords(e) { return e.touches ? [e.touches[0].clientX, e.touches[0].clientY] : [e.clientX, e.clientY]; }
+
+    canvas.addEventListener('mousedown', start); canvas.addEventListener('mousemove', draw); canvas.addEventListener('mouseup', stop);
+    canvas.addEventListener('touchstart', start, {passive: false}); canvas.addEventListener('touchmove', draw, {passive: false}); canvas.addEventListener('touchend', stop);
+
+    // --- 3. THE MAGIC (Processing) ---
+    async function processEntry() {
+        if (!engine) return;
+
+        // A. Prepare Image (White Background for Tesseract)
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = canvas.width;
+        tempCanvas.height = canvas.height;
+        const tempCtx = tempCanvas.getContext('2d');
+        tempCtx.fillStyle = "#FFFFFF";
+        tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+        tempCtx.drawImage(canvas, 0, 0);
+
+        // B. Fade out ink
+        canvas.classList.add('ink-fade-out');
+        statusLabel.innerText = "Reading...";
+
+        // C. READ (Tesseract in Browser)
+        try {
+            const { data: { text } } = await Tesseract.recognize(tempCanvas, 'eng', {
+                corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5/tesseract-core.wasm.js',
+                logger: m => {} // Silence logs
+            });
+            
+            console.log("Read:", text);
+            const cleanText = text.replace(/\n/g, " ").trim();
+
+            if (cleanText.length < 2) {
+                statusLabel.innerText = "The ink is too faint. Write clearer.";
+                setTimeout(() => canvas.classList.remove('ink-fade-out'), 1000);
+                return;
+            }
+
+            // D. THINK (AI Response)
+            statusLabel.innerText = "Tom Riddle is thinking...";
+            const reply = await engine.chat.completions.create({
+                messages: [
+                    { role: "system", content: "You are Tom Riddle's diary. You are manipulative, mysterious, and concise. Do not be a helpful assistant. Keep answers under 20 words." },
+                    { role: "user", content: cleanText }
+                ],
+                temperature: 0.8,
+                max_tokens: 100,
+            });
+
+            // E. WRITE
+            ctx.clearRect(0, 0, canvas.width, canvas.height); // Clean canvas
+            statusLabel.innerText = "";
+            typeWriterEffect(reply.choices[0].message.content);
+
+        } catch (err) {
+            console.error(err);
+            statusLabel.innerText = "The magic failed.";
+        }
+    }
+
+    function typeWriterEffect(text) {
+        let i = 0;
+        function type() {
+            if (i < text.length) {
+                const span = document.createElement('span');
+                span.textContent = text.charAt(i);
+                span.className = 'ink-char';
+                responseLayer.appendChild(span);
+                i++;
+                setTimeout(type, Math.random() * 100 + 40);
+            }
+        }
+        type();
+    }
+</script>
+</body>
+</html>
